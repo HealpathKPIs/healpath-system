@@ -125,6 +125,7 @@ export default async function Capacity({ searchParams }: { searchParams: SearchP
         slots: cell.slots,
         booked: cell.booked,
         utilisation: cell.utilisation == null ? 0 : Number(cell.utilisation.toFixed(1)),
+        yieldPct: cell.yield == null ? 0 : Number(cell.yield.toFixed(1)),
         completed: cell.completed,
         cancelled: cell.canceled,
         noShow: cell.noShow,
@@ -266,9 +267,11 @@ export default async function Capacity({ searchParams }: { searchParams: SearchP
       <div className="card" style={{ marginBottom: 20 }}>
         <p className="section-title">Specialty by bracket</p>
         <p className="muted" style={{ marginTop: -4, marginBottom: 14 }}>
-          Utilisation in two-hour windows: booked time divided by the time actually rostered inside
-          that window. A monthly figure hides this — the same specialty can run over capacity at 4pm
-          and half empty at 8pm, and only this view says which hours to move.
+          Two-hour windows, measured against the time actually rostered inside each one. A monthly
+          figure hides this — the same specialty can run over capacity at 4pm and half empty at 8pm,
+          and only this view says which hours to move. Switch the grid between{' '}
+          <b>Utilisation</b> (booked time) and <b>Yield</b> (time that became a completed
+          consultation); the gap between them is capacity that was spoken for and then lost.
         </p>
         <SpecialtyBracketGrid
           brackets={byBracket.brackets}
@@ -298,6 +301,7 @@ export default async function Capacity({ searchParams }: { searchParams: SearchP
             { key: 'slots', label: 'Slots', num: true },
             { key: 'booked', label: 'Booked', num: true },
             { key: 'utilisation', label: 'Utilisation %', num: true, decimals: 1 },
+            { key: 'yieldPct', label: 'Yield %', num: true, decimals: 1 },
             { key: 'completed', label: 'Completed', num: true },
             { key: 'cancelled', label: 'Cancelled', num: true },
             { key: 'noShow', label: 'No-show', num: true },

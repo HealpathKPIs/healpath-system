@@ -1801,6 +1801,31 @@ html[data-theme="dark"] {
 /* Specialty x bracket grid.
    The cell background is set inline from the utilisation value; everything
    structural lives here so the component carries no layout. */
+/* Measure switch for the bracket grid: quiet bordered buttons, accent-soft
+   fill on the selected one, per the selection rules in the design system. The
+   pressed state is carried by aria-pressed, so it is never colour alone. */
+.cap-metric-switch { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; }
+.cap-metric-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.cap-metric-btn:hover { border-color: var(--border-strong); color: var(--text); }
+.cap-metric-btn:focus-visible { outline: none; box-shadow: var(--ring); border-color: var(--accent-border); }
+.cap-metric-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+.cap-metric-foot { margin-left: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
 .cap-bracket-scale {
   display: flex;
   align-items: center;

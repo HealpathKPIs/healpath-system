@@ -35,6 +35,35 @@ export interface SpecialtyBracketGridProps {
 const COOL = 'var(--cap-util)';
 const WARM = 'var(--cap-cancelled)';
 
+/**
+ * Which measure the grid is showing.
+ *
+ * Both are the same fraction of the same rostered minutes, so they share the
+ * scale and the midpoint and the cells stay comparable when you switch. The
+ * difference is the numerator: utilisation counts time that was booked, yield
+ * counts only the time that became a completed consultation. The gap between
+ * them is the capacity that was spoken for and then cancelled or no-showed,
+ * which is why seeing them one after the other on the same grid is worth a
+ * button - utilisation says the clinic was full, yield says whether being full
+ * was worth anything.
+ */
+export type BracketMetric = 'utilisation' | 'yield';
+
+const METRICS: Record<BracketMetric, { label: string; value: (cell: BracketCell) => number | null; low: string; foot: string }> = {
+  utilisation: {
+    label: 'Utilisation',
+    value: (cell) => cell.utilisation,
+    low: 'Idle',
+    foot: 'booked time ÷ rostered time',
+  },
+  yield: {
+    label: 'Yield',
+    value: (cell) => cell.yield,
+    low: 'Unconverted',
+    foot: 'completed time ÷ rostered time',
+  },
+};
+
 /** Full cool at 0%, neutral at 100%, full warm at 150% and above. */
 function fillFor(utilisation: number | null): { background: string; onFill: boolean } {
   if (utilisation == null) return { background: 'transparent', onFill: false };
@@ -64,6 +93,11 @@ export default function SpecialtyBracketGrid({
   const [hover, setHover] = useState<{ cell: BracketCell; label: string; x: number; y: number } | null>(
     null,
   );
+  // Local state rather than a URL filter: the whole page is force-dynamic and
+  // costs seconds in the database, so routing a view toggle through the server
+  // would turn an instant switch into a full reload for no gain.
+  const [metric, setMetric] = useState<BracketMetric>('utilisation');
+  const active = METRICS[metric];
 
   if (!brackets.length || !rows.length) {
     return (
@@ -86,7 +120,8 @@ export default function SpecialtyBracketGrid({
   };
 
   const renderCell = (cell: BracketCell, bracketLabel: string, isTotal: boolean) => {
-    const { background, onFill } = fillFor(cell.utilisation);
+    const value = active.value(cell);
+    const { background, onFill } = fillFor(value);
     const hasRoster = cell.rosteredMinutes > 0;
     // Nothing rostered here, but appointments all the same: demand standing
     // outside any shift, which is a finding rather than an empty cell.
@@ -102,7 +137,7 @@ export default function SpecialtyBracketGrid({
         onMouseLeave={() => setHover(null)}
         title={
           hasRoster
-            ? `${label}: ${cell.utilisation?.toFixed(0)}% of ${hours(cell.rosteredMinutes).toFixed(1)} rostered hours`
+            ? `${label}: ${active.label.toLowerCase()} ${value?.toFixed(0)}% of ${hours(cell.rosteredMinutes).toFixed(1)} rostered hours`
             : orphans > 0
               ? `${label}: ${orphans} booked with no rostered time`
               : `${label}: nothing rostered, nothing booked`
@@ -110,7 +145,7 @@ export default function SpecialtyBracketGrid({
       >
         {hasRoster ? (
           <span style={{ color: onFill ? '#fff' : 'var(--text)', fontWeight: onFill ? 600 : 500 }}>
-            {cell.utilisation?.toFixed(0)}%
+            {value?.toFixed(0)}%
           </span>
         ) : orphans > 0 ? (
           <span className="cap-bracket-orphan">{orphans.toLocaleString()}</span>
@@ -123,8 +158,24 @@ export default function SpecialtyBracketGrid({
 
   return (
     <div className="cap-chart-wrap" ref={wrapRef}>
+      <div className="cap-metric-switch" role="group" aria-label="Measure shown in the grid">
+        {(Object.keys(METRICS) as BracketMetric[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            className="cap-metric-btn"
+            aria-pressed={metric === key}
+            onClick={() => setMetric(key)}
+            title={`${METRICS[key].label}: ${METRICS[key].foot}`}
+          >
+            {METRICS[key].label}
+          </button>
+        ))}
+        <span className="cap-metric-foot">{active.foot}</span>
+      </div>
+
       <div className="cap-bracket-scale">
-        <span>Idle</span>
+        <span>{active.low}</span>
         <span className="cap-bracket-ramp" aria-hidden="true" />
         <span>Over capacity</span>
         <span className="cap-bracket-scale-ticks">0% · 100% · 150%+</span>
@@ -133,8 +184,8 @@ export default function SpecialtyBracketGrid({
       <div className="table-wrap">
         <table className="cap-bracket-grid">
           <caption className="sr-only">
-            Utilisation by specialty and two-hour bracket. Each cell is booked time divided by the
-            time rostered inside that bracket.
+            {active.label} by specialty and two-hour bracket. Each cell is {active.foot} inside that
+            bracket. Use the Utilisation and Yield buttons above to switch measure.
           </caption>
           <thead>
             <tr>
@@ -175,7 +226,7 @@ export default function SpecialtyBracketGrid({
       </div>
 
       <p className="muted" style={{ margin: '10px 0 0', fontSize: 12 }}>
-        A percentage is booked time over the time rostered inside that bracket. A{' '}
+        A percentage is {active.foot} inside that bracket. A{' '}
         <span className="cap-bracket-orphan">blue number</span> is appointments booked in a bracket
         with nothing rostered in it — demand with no shift behind it, which has no percentage to
         report. A dot means nothing rostered and nothing booked.
@@ -198,10 +249,18 @@ export default function SpecialtyBracketGrid({
             <span>Booked against roster</span>
             <span className="cap-tooltip-num">{hover.cell.booked.toLocaleString()}</span>
           </div>
-          <div className="cap-tooltip-row">
-            <span>Utilisation</span>
+          {/* Both, always. The one on the grid is marked, so there is never a
+              doubt about which number the colour is showing. */}
+          <div className="cap-tooltip-row" style={{ fontWeight: metric === 'utilisation' ? 700 : 400 }}>
+            <span>Utilisation{metric === 'utilisation' ? ' ·' : ''}</span>
             <span className="cap-tooltip-num">
               {hover.cell.utilisation == null ? '—' : `${hover.cell.utilisation.toFixed(1)}%`}
+            </span>
+          </div>
+          <div className="cap-tooltip-row" style={{ fontWeight: metric === 'yield' ? 700 : 400 }}>
+            <span>Yield{metric === 'yield' ? ' ·' : ''}</span>
+            <span className="cap-tooltip-num">
+              {hover.cell.yield == null ? '—' : `${hover.cell.yield.toFixed(1)}%`}
             </span>
           </div>
           <div className="cap-tooltip-row">

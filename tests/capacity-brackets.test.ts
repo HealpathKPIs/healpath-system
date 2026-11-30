@@ -196,6 +196,45 @@ test('a doctor with no mapping lands in Unassigned rather than vanishing', () =>
   assert.equal(result.rows[0].total.booked, 1);
 });
 
+test('yield never exceeds utilisation in any cell, so the toggle cannot invert', () => {
+  // The grid switches between the two on one scale, so this has to hold per
+  // cell and not merely on the totals: completed time is a subset of booked.
+  const result = analyseSpecialtyBrackets(
+    [shift(), shift({ doctorId: 2, startMin: 960, endMin: 1200, specialty: 'Chest' })],
+    [
+      group({ count: 6 }),
+      group({ statusBucket: 'canceled', count: 3 }),
+      group({ statusBucket: 'noshow', count: 2 }),
+      group({ doctorId: 2, bracketStart: 960, count: 4 }),
+      group({ doctorId: 2, bracketStart: 960, statusBucket: 'canceled', count: 5 }),
+    ],
+    [...doctors, { doctorId: 2, mainSpecialty: 'Chest' }],
+    DEFAULT_CAPACITY_CONFIG,
+  );
+
+  let checked = 0;
+  for (const row of result.rows) {
+    for (const cell of [...row.cells, row.total]) {
+      if (cell.utilisation == null) {
+        assert.equal(cell.yield, null, 'no denominator means neither measure exists');
+        continue;
+      }
+      assert.ok(cell.yield != null, 'a cell with utilisation must also have a yield');
+      assert.ok(
+        cell.yield <= cell.utilisation + 1e-9,
+        `${cell.specialty} @ ${cell.bracketStart}: yield ${cell.yield} > utilisation ${cell.utilisation}`,
+      );
+      checked++;
+    }
+  }
+  assert.ok(checked > 0, 'expected at least one measurable cell');
+
+  for (const cell of [...result.columnTotals, result.grandTotal]) {
+    if (cell.utilisation == null) continue;
+    assert.ok(cell.yield! <= cell.utilisation + 1e-9);
+  }
+});
+
 test('brackets are two hours wide and labelled by the clock they cover', () => {
   assert.equal(BRACKET_MINUTES, 120);
   assert.equal(bracketStartOf(605), 600);
