@@ -36,14 +36,13 @@ function makePool(): Pool | null {
   return new Pool({
     connectionString: conn.toString(),
     ssl: ca ? { ca } : undefined,
-    // A dashboard page fires more than a dozen queries at once (Overview is
-    // ~13), so a pool of four made three quarters of them queue behind the
-    // first four and turned parallel reads into four serial rounds. Measured
-    // against the Session Pooler: eight trivial queries took 148ms at max 4,
-    // where one alone takes ~70ms, and the pages fan out wider than that. Ten
-    // lets a page's fan-out through in one go while staying well inside the
-    // pooler's per-project budget, which is what max is really protecting.
-    max: 10,
+    // Four, deliberately. Raising this to ten alongside the shared cache was
+    // part of a change that took Overview in production from ~10s to over 38s,
+    // so both went back. Each serverless instance opens its OWN pool, so this
+    // number is multiplied by however many instances Vercel is running, and
+    // the Session Pooler's per-project budget is the real ceiling - not the
+    // page's fan-out. Do not raise it without measuring against production.
+    max: 4,
     idleTimeoutMillis: serverless ? 5_000 : 30_000,
     connectionTimeoutMillis: 10_000,
   });
