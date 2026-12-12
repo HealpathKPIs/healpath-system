@@ -88,6 +88,23 @@ npm run dev          # http://localhost:3000, runs on the bundled snapshot
    an inactive Viewer and should normally be created from `/users`.
 6. Run the monthly import (below) to load the extract.
 
+### Function region — keep it next to the database
+
+`vercel.json` pins the serverless functions to `dub1` (Dublin), because the
+Supabase project is on `aws-0-eu-west-1`, which is the same region. **Do not
+remove that file without moving the database too.**
+
+The project originally ran on Vercel's default, `iad1` (Washington DC), with the
+database in Ireland, so every query crossed the Atlantic. A dashboard page makes
+a dozen or more of them, each paying roughly 80ms of distance, plus about 950ms
+whenever a cold instance opens its first connection. That was the single largest
+contributor to page time — larger than any query in the metric layer — and no
+amount of SQL tuning touches it.
+
+You can check which region is actually serving a request without any tooling:
+every response carries `x-vercel-id`, formatted `<edge>::<function region>::<id>`.
+It should read `::dub1::`.
+
 ## Monthly refresh runbook
 
 ```bash
