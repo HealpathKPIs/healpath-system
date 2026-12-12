@@ -61,33 +61,11 @@
  * not would corrupt the entry for everybody until its TTL expired.
  */
 
-import { unstable_cache } from 'next/cache';
-
 import { readOutcomeMarker, recordMemoryCacheRead } from './data-source';
 
 /** 60s: long enough to cover somebody clicking between pages, short enough that
  *  any value in here is still recognisably current. */
 export const QUERY_TTL_MS = 60_000;
-
-/**
- * The shared layer.
- *
- * The memo above is per-process, and on Vercel that is per instance: measured
- * against production, four calls to /api/trends landing on one warm instance
- * went 4,085 -> 417 ms, while repeat page loads - which tend to get a fresh
- * instance - saw no benefit at all. Next's Data Cache is shared across
- * instances and survives a restart, so it is what makes a cache hit likely for
- * the second person to open a page rather than only for the second click of
- * the first person.
- *
- * Five minutes rather than the memo's sixty seconds: an import calls
- * invalidateDashboardData(), which expires this tag outright, so the TTL is
- * only a backstop for writes this deployment did not make (the CLI importer).
- */
-export const SHARED_TTL_SECONDS = 300;
-
-/** Expired by invalidateDashboardData() the moment an import commits. */
-export const DATA_TAG = 'healpath-data';
 
 /** Entries are small, but the key space is filter combinations, so it is bounded. */
 const MAX_ENTRIES = 240;
@@ -139,101 +117,6 @@ export function queryCacheSize(): number {
 }
 
 /**
- * A read that did not come cleanly from the database, carried out of the shared
- * cache by throwing.
- *
- * This is the whole reason the shared layer is safe. unstable_cache stores
- * whatever its function RETURNS, and our query functions return the bundled
- * snapshot instead of throwing when the database is unreachable - so returning
- * a degraded value would write it into a cache every instance reads, behind a
- * badge that says Live, for the full TTL. Throwing means there is no return
- * value to store: nothing is written, the caller still gets its answer from
- * `value`, and the next request tries the database again.
- */
-class DegradedRead extends Error {
-  constructor(readonly value: unknown) {
-    super('read did not reach the database cleanly');
-    this.name = 'DegradedRead';
-  }
-}
-
-/**
- * Run the read and decide whether it may be cached, by reading lib/data-source's
- * outcome markers either side of it. Clean means the database was actually
- * reached and nothing fell back, failed or came back uncovered.
- */
-async function runAndJudge<T>(run: () => Promise<T>): Promise<{ value: T; clean: boolean }> {
-  const before = readOutcomeMarker();
-  const value = await run();
-  const after = readOutcomeMarker();
-  return {
-    value,
-    clean: after.live > before.live && after.degraded === before.degraded,
-  };
-}
-
-/**
- * Next's cache needs a request scope. The CLI importer, the test suite and the
- * benchmark scripts have none, and there the shared layer is simply skipped -
- * the memo still works, so behaviour is the same everywhere, only the sharing
- * is missing. NEXT_RUNTIME is set by Next itself and by nothing else.
- */
-const inNextRuntime = () => Boolean(process.env.NEXT_RUNTIME);
-
-/**
- * The read, through the shared cache when there is one to go through.
- *
- * The wrapper is built per call rather than kept in a registry: its cache key
- * comes from the key parts, so a fresh wrapper for the same key reads the same
- * entry, and nothing accumulates. Worst case a wrapper misses, which costs one
- * query and never returns a wrong answer.
- */
-async function readThroughShared<T>(
-  key: string,
-  run: () => Promise<T>,
-): Promise<{ value: T; clean: boolean; fromShared: boolean }> {
-  if (!inNextRuntime()) {
-    const judged = await runAndJudge(run);
-    return { ...judged, fromShared: false };
-  }
-
-  // Set the moment our own function starts, so a failure can be attributed:
-  // if it never ran, the cache layer itself refused (no request scope, for
-  // instance) and the read should simply go direct. The shared layer is an
-  // optimisation and must never be the reason a page cannot load.
-  let ran = false;
-
-  const cached = unstable_cache(
-    async () => {
-      ran = true;
-      const { value, clean } = await runAndJudge(run);
-      if (!clean) throw new DegradedRead(value);
-      return { value, producedAt: Date.now() };
-    },
-    [key],
-    { tags: [DATA_TAG], revalidate: SHARED_TTL_SECONDS },
-  );
-
-  try {
-    const payload = await cached();
-    // A hit is anything the shared cache did not produce in this call. The
-    // timestamp is what distinguishes the two, and it is only ever used to say
-    // so - never to decide whether the value may be used.
-    const fromShared = Date.now() - payload.producedAt > 250;
-    return { value: payload.value as T, clean: true, fromShared };
-  } catch (error) {
-    if (error instanceof DegradedRead) {
-      return { value: error.value as T, clean: false, fromShared: false };
-    }
-    if (!ran) {
-      const judged = await runAndJudge(run);
-      return { ...judged, fromShared: false };
-    }
-    throw error;
-  }
-}
-
-/**
  * Memoise one read.
  *
  * `name` namespaces the entry and `args` are what the read varies by - pass the
@@ -262,21 +145,21 @@ export async function memoRead<T>(
 
   const startedAtGeneration = generation;
   const promise = (async () => {
+    const before = readOutcomeMarker();
     try {
-      const { value, clean, fromShared } = await readThroughShared(key, run);
+      const value = await run();
+      const after = readOutcomeMarker();
+      const reachedDatabase = after.live > before.live;
+      const degraded = after.degraded > before.degraded;
 
-      // Two conditions, both required: no invalidation landed while this was in
-      // flight, and the read was clean. A degraded read is returned to its
-      // caller and kept nowhere, so the next request tries the database again.
-      if (clean && generation === startedAtGeneration) {
+      // Three conditions, all required. No invalidation landed while this was
+      // in flight; the database was actually read; nothing fell back to the
+      // snapshot, failed, or came back uncovered. Anything else is returned to
+      // the caller and deliberately not kept.
+      if (generation === startedAtGeneration && reachedDatabase && !degraded) {
         evictIfFull();
         entries.set(key, { value, storedAt: Date.now(), generation });
       }
-      // A value that came from the shared cache was not read in this request
-      // either, so it is reported exactly like a memo hit. Without this the
-      // request would look like it queried the database and the badge would
-      // say Live for a page that never touched it.
-      if (fromShared) recordMemoryCacheRead(name, 'Served from the shared data cache.');
       return value;
     } finally {
       inFlight.delete(key);
