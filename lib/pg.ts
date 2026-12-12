@@ -36,7 +36,14 @@ function makePool(): Pool | null {
   return new Pool({
     connectionString: conn.toString(),
     ssl: ca ? { ca } : undefined,
-    max: 4,
+    // A dashboard page fires more than a dozen queries at once (Overview is
+    // ~13), so a pool of four made three quarters of them queue behind the
+    // first four and turned parallel reads into four serial rounds. Measured
+    // against the Session Pooler: eight trivial queries took 148ms at max 4,
+    // where one alone takes ~70ms, and the pages fan out wider than that. Ten
+    // lets a page's fan-out through in one go while staying well inside the
+    // pooler's per-project budget, which is what max is really protecting.
+    max: 10,
     idleTimeoutMillis: serverless ? 5_000 : 30_000,
     connectionTimeoutMillis: 10_000,
   });

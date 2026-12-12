@@ -222,19 +222,35 @@ function monthsFromTrend(trends: TrendResponse) {
 
 export default async function Overview({ searchParams }: { searchParams: { month?: string; specialty?: string; doctor?: string; riskCarrier?: string; sel?: string; selv?: string } }) {
   const f = resolveFilters(searchParams, { doctor: true, drug: true, disease: true }, { month: await latestDataMonth() });
-  const [k, diseases, drugs, trends, filterOptions] = await Promise.all([
-    getKpis(f), getDiseases(f, 5), getDrugs(f), getTrends(f.specialty, f.doctor, f.drug, f.disease, f.riskCarrier),
-    getCascadingFilterOptions(f),
-  ]);
-  const latestMonth = trends.points[trends.points.length - 1]?.month ?? null;
-  const previousMonth = trends.points[trends.points.length - 2]?.month ?? null;
-  const [latestKpis, previousKpis, latestDiagnostics, previousDiagnostics, peerKpis] = await Promise.all([
-    latestMonth ? getKpis({ ...f, month: latestMonth }) : Promise.resolve(null),
-    previousMonth ? getKpis({ ...f, month: previousMonth }) : Promise.resolve(null),
-    latestMonth ? getDiagnostics({ ...f, month: latestMonth }) : Promise.resolve({ labs: [], scans: [] }),
-    previousMonth ? getDiagnostics({ ...f, month: previousMonth }) : Promise.resolve({ labs: [], scans: [] }),
-    f.doctor ? getKpis({ ...f, doctor: null }) : Promise.resolve(null),
-  ]);
+  // The month-comparison reads used to wait for the whole first group, though
+  // the only thing they need from it is the month list on the trend. Starting
+  // them the moment the trend lands lets them overlap the rest of the group
+  // instead of queueing behind its slowest member - which matters most in
+  // production, where every query carries the round trip to the database.
+  // Nothing about what is fetched changes, only when.
+  const trendsPromise = getTrends(f.specialty, f.doctor, f.drug, f.disease, f.riskCarrier);
+
+  const comparisons = trendsPromise.then((t) => {
+    const latestMonth = t.points[t.points.length - 1]?.month ?? null;
+    const previousMonth = t.points[t.points.length - 2]?.month ?? null;
+    return Promise.all([
+      latestMonth ? getKpis({ ...f, month: latestMonth }) : Promise.resolve(null),
+      previousMonth ? getKpis({ ...f, month: previousMonth }) : Promise.resolve(null),
+      latestMonth ? getDiagnostics({ ...f, month: latestMonth }) : Promise.resolve({ labs: [], scans: [] }),
+      previousMonth ? getDiagnostics({ ...f, month: previousMonth }) : Promise.resolve({ labs: [], scans: [] }),
+      f.doctor ? getKpis({ ...f, doctor: null }) : Promise.resolve(null),
+    ] as const);
+  });
+
+  // Awaited together, so a rejection in either group surfaces here rather than
+  // becoming an unhandled rejection while the other group is still running.
+  const [[k, diseases, drugs, trends, filterOptions], [latestKpis, previousKpis, latestDiagnostics, previousDiagnostics, peerKpis]] =
+    await Promise.all([
+      Promise.all([
+        getKpis(f), getDiseases(f, 5), getDrugs(f), trendsPromise, getCascadingFilterOptions(f),
+      ] as const),
+      comparisons,
+    ]);
   const alerts = buildExecutiveAlerts(k, drugs, trends, latestDiagnostics.labs, previousDiagnostics.labs);
   const latestMetrics: RankRow[] = latestKpis && trends.points.length ? [
     { label: 'Avg Medications / Visit', value: trends.points[trends.points.length - 1].meds },

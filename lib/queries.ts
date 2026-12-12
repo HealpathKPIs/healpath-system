@@ -1002,7 +1002,7 @@ async function getSpecialtiesUncached(f: Filters): Promise<{ ranking: RankRow[];
         dbQuery<{ label: string; value: number }>(`
           select
             case when v.doctor_specialty = 'Chest and Respiratory' then E'Chest and Respiratory\n' else v.doctor_specialty end as label,
-            count(distinct v.visit_id)::int as value
+            count(*)::int as value
           from healpath.visits v
           ${ACUTE_PATIENT_MASTER_JOIN}
           where ${VISIT_FILTER} and v.doctor_specialty is not null and btrim(v.doctor_specialty) <> ''
@@ -1021,7 +1021,12 @@ async function getSpecialtiesUncached(f: Filters): Promise<{ ranking: RankRow[];
               and ($8::text is null or ${sqlNormalize('v.practitioner_name')} ilike $8 or ${sqlNormalize('v.doctor_specialty')} ilike $8)
           ),
           doctor_visits as (
-            select dv.practitioner_name, count(distinct dv.visit_id)::int as visits
+            -- count(*), not count(distinct visit_id): visit_id is the PRIMARY KEY
+            -- of healpath.visits and the only join is a LEFT JOIN to
+            -- patient_master on ITS primary key, so a visit cannot appear twice
+            -- here. The distinct cost a sort over every filtered row for an
+            -- answer that was already count(*) - the same change getKpis made.
+            select dv.practitioner_name, count(*)::int as visits
             from dv
             group by dv.practitioner_name
           ),
@@ -1031,7 +1036,7 @@ async function getSpecialtiesUncached(f: Filters): Promise<{ ranking: RankRow[];
               select dv.practitioner_name, dv.doctor_specialty,
                 row_number() over (
                   partition by dv.practitioner_name
-                  order by count(distinct dv.visit_id) desc, dv.doctor_specialty asc
+                  order by count(*) desc, dv.doctor_specialty asc
                 ) as rn
               from dv
               group by dv.practitioner_name, dv.doctor_specialty
