@@ -15,9 +15,9 @@
 // router.refresh() on success, which re-fetches the current route and drops the
 // browser's Router Cache, so no F5 is ever required.
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { invalidateFilterOptions } from './queries';
-import { invalidateQueryCache } from './query-cache';
+import { DATA_TAG, invalidateQueryCache } from './query-cache';
 
 export function invalidateDashboardData(): void {
   invalidateFilterOptions();
@@ -26,6 +26,16 @@ export function invalidateDashboardData(): void {
   // visible on the very next render instead of up to one TTL later, and it is
   // the same contract the enumeration cache above already follows.
   invalidateQueryCache();
+  // The shared layer lives in Next's Data Cache, which this process cannot
+  // clear by dropping a map: it is expired by tag, and that expiry reaches
+  // every instance. Same try/catch as revalidatePath below, for the same
+  // reason - the CLI importer has no request scope, the memo is already gone,
+  // and the TTL bounds whatever is left, so this must never fail an import.
+  try {
+    revalidateTag(DATA_TAG);
+  } catch (e) {
+    console.warn('revalidateTag after import failed:', (e as Error).message);
+  }
   try {
     revalidatePath('/', 'layout');
   } catch (e) {
