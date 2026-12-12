@@ -8,7 +8,7 @@ import AnimatedNumber from '@/components/AnimatedNumber';
 import ExecutiveTrustIndicator from '@/components/ExecutiveTrustIndicator';
 import { Suspense } from 'react';
 import type { CSSProperties } from 'react';
-import { getKpis, getDiseases, getDrugs, getTrends, getDiagnostics, getCascadingFilterOptions, resolveFilters } from '@/lib/queries';
+import { getKpis, getDiseases, getDrugs, getTrends, getDiagnostics, getCascadingFilterOptions, resolveFilters, latestDataMonth } from '@/lib/queries';
 import type { Filters, Kpis, RankRow, TrendResponse } from '@/lib/types';
 
 function OverviewKpi({ label, value, delta, tone }: { label: string; value: string | number; delta?: number; tone: string }) {
@@ -221,7 +221,7 @@ function monthsFromTrend(trends: TrendResponse) {
 }
 
 export default async function Overview({ searchParams }: { searchParams: { month?: string; specialty?: string; doctor?: string; riskCarrier?: string; sel?: string; selv?: string } }) {
-  const f = resolveFilters(searchParams, { doctor: true, drug: true, disease: true });
+  const f = resolveFilters(searchParams, { doctor: true, drug: true, disease: true }, { month: await latestDataMonth() });
   const [k, diseases, drugs, trends, filterOptions] = await Promise.all([
     getKpis(f), getDiseases(f, 5), getDrugs(f), getTrends(f.specialty, f.doctor, f.drug, f.disease, f.riskCarrier),
     getCascadingFilterOptions(f),

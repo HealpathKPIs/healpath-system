@@ -1,7 +1,7 @@
 import FilterBar from '@/components/FilterBar';
 import DataSourceStatus, { DataSourceBadge } from '@/components/DataSourceStatus';
 import { ExecutiveScenarioLayer } from '@/components/ExecutiveExperience';
-import { getDiagnostics, getDrugs, getKpis, getPerformanceEntityMetrics, getTrends, getCascadingFilterOptions, resolveFilters } from '@/lib/queries';
+import { getDiagnostics, getDrugs, getKpis, getPerformanceEntityMetrics, getTrends, getCascadingFilterOptions, resolveFilters, latestDataMonth } from '@/lib/queries';
 import PerformanceMatrixClient, { type MatrixCell, type MatrixRow, type MatrixTab } from './PerformanceMatrixClient';
 import { Suspense } from 'react';
 
@@ -78,7 +78,7 @@ function fmt(metric: 'visits' | 'avgMeds' | 'avgLabs' | 'avgScans', value: numbe
 export default async function PerformanceMatrix({ searchParams }: {
   searchParams: { month?: string; specialty?: string; doctor?: string; riskCarrier?: string; sel?: string; selv?: string; q?: string };
 }) {
-  const f = resolveFilters(searchParams, { doctor: true, drug: true, disease: true });
+  const f = resolveFilters(searchParams, { doctor: true, drug: true, disease: true }, { month: await latestDataMonth() });
 
   const [k, drugs, diagnostics, trends, peerKpis, filterOptions] = await Promise.all([
     getKpis(f),

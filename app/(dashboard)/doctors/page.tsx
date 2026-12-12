@@ -3,7 +3,7 @@ import KpiCard from '@/components/KpiCard';
 import BarRank from '@/components/BarRank';
 import DataTable from '@/components/DataTable';
 import SearchBox from '@/components/SearchBox';
-import { getKpis, getSpecialties, getTrends, resolveFilters } from '@/lib/queries';
+import { getKpis, getSpecialties, getTrends, resolveFilters, latestDataMonth } from '@/lib/queries';
 import type { RankRow } from '@/lib/types';
 
 export default async function Doctors({ searchParams }: { searchParams: { month?: string; specialty?: string; doctor?: string; riskCarrier?: string; sel?: string; selv?: string; q?: string } }) {
@@ -12,7 +12,7 @@ export default async function Doctors({ searchParams }: { searchParams: { month?
   // the URL carried ?doctor=..., while the KPIs below still reported the whole
   // month — e.g. "Total Visits 5,899" for July with Aya Nada selected, instead of
   // her 96. No drug/disease drill-down on this page.
-  const f = resolveFilters(searchParams, { doctor: true });
+  const f = resolveFilters(searchParams, { doctor: true }, { month: await latestDataMonth() });
   const [k, { ranking, doctors }, trends] = await Promise.all([
     getKpis(f), getSpecialties(f), getTrends(f.specialty, f.doctor, f.drug, f.disease, f.riskCarrier),
   ]);

@@ -2,14 +2,14 @@ import PageHead from '@/components/PageHead';
 import KpiCard from '@/components/KpiCard';
 import BarRank from '@/components/BarRank';
 import SearchBox from '@/components/SearchBox';
-import { getKpis, getDrugs, getTrends, resolveFilters } from '@/lib/queries';
+import { getKpis, getDrugs, getTrends, resolveFilters, latestDataMonth } from '@/lib/queries';
 
 function titleCase(s: string) {
   return s.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
 }
 
 export default async function Pharmacy({ searchParams }: { searchParams: { month?: string; specialty?: string; doctor?: string; riskCarrier?: string; sel?: string; selv?: string; q?: string } }) {
-  const f = resolveFilters(searchParams, { doctor: true, drug: true, disease: true });
+  const f = resolveFilters(searchParams, { doctor: true, drug: true, disease: true }, { month: await latestDataMonth() });
   const [k, drugs, trends] = await Promise.all([getKpis(f), getDrugs(f), getTrends(f.specialty, f.doctor, f.drug, f.disease, f.riskCarrier)]);
 
   const topAc = drugs.ac[0];

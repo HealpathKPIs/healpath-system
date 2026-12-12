@@ -3,6 +3,7 @@ import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useDashboard } from '@/lib/dashboard-context';
 import { filterValuesEqual } from '@/lib/filter-normalize';
+import { ALL_MONTHS } from '@/lib/types';
 import CompareCenter from './CompareCenter';
 
 const MONTH_LABEL: Record<string, string> = {
@@ -59,9 +60,29 @@ export default function FilterBar({
   // would otherwise keep querying a value that is gone and show an empty
   // dashboard, so it falls back to "All" and the URL is rewritten to match.
   // An empty list means "could not enumerate" — never reset on that.
+  // A page opened with no month in the URL renders the latest month, and the
+  // select above already shows it. Write it into the URL as well, once the live
+  // enumeration says which month that is, so that the address bar, the select,
+  // anything else reading the parameter (the export header names the reporting
+  // month from it) and a link somebody shares all say the same thing. Only
+  // absence triggers this, so it cannot loop, and only the live list is
+  // trusted — a page's own filtered month list could name the wrong month.
+  useEffect(() => {
+    if (!monthsLive || !months.length || params.get('month')) return;
+    const next = new URLSearchParams(params.toString());
+    next.set('month', months[months.length - 1]);
+    router.replace(`${pathname}?${next.toString()}`);
+  }, [months, monthsLive, params, pathname, router]);
+
   useEffect(() => {
     const stale: string[] = [];
-    if (monthsLive && months.length && params.get('month') && !months.includes(params.get('month')!)) stale.push('month');
+    // ALL_MONTHS is a deliberate choice, not a month that an import removed, so
+    // it must survive this check — otherwise picking "All months" would be
+    // rewritten away and the page would snap back to the default month.
+    const chosenMonth = params.get('month');
+    if (monthsLive && months.length && chosenMonth && chosenMonth !== ALL_MONTHS && !months.includes(chosenMonth)) {
+      stale.push('month');
+    }
     if (specialties.length && !hasOption(specialties, params.get('specialty'))) stale.push('specialty');
     if (doctors.length && !hasOption(doctors, params.get('doctor'))) stale.push('doctor');
     if (riskCarriers.length && !hasOption(riskCarriers, params.get('riskCarrier'))) stale.push('riskCarrier');
@@ -104,8 +125,14 @@ export default function FilterBar({
 
   return (
     <div className="filters" aria-label="Dashboard filters">
-      <select aria-label="Month" value={params.get('month') ?? ''} onChange={(e) => set('month', e.target.value)}>
-        <option value="">All months</option>
+      {/* No blank option any more: a page with no month in the URL opens on the
+          latest month, so "every month" has to be a value somebody can pick. */}
+      <select
+        aria-label="Month"
+        value={params.get('month') ?? (months.length ? months[months.length - 1] : ALL_MONTHS)}
+        onChange={(e) => set('month', e.target.value)}
+      >
+        <option value={ALL_MONTHS}>All months</option>
         {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
       </select>
       <select aria-label="Specialty" value={specialty} onChange={(e) => set('specialty', e.target.value)}>

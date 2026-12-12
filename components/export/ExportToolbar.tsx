@@ -20,7 +20,10 @@ function buildFilters(params: URLSearchParams, reportingLabel: string): ExportFi
   const active = Array.from(params.entries()).filter(([, v]) => v && v.trim());
   const currentFilters = active.length ? active.map(([k, v]) => `${k}=${v}`).join(', ') : 'None';
   return [
-    { label: 'Reporting Month', value: params.get('month')?.trim() || reportingLabel },
+    // Through the helper, never the raw parameter: it now carries 'all' for an
+    // explicit every-month view, and printing that verbatim would put "all" in
+    // an export header where a reporting month belongs.
+    { label: 'Reporting Month', value: reportingLabel },
     { label: 'Selected Doctor', value: value('doctor') },
     { label: 'Selected Specialty', value: value('specialty') },
     { label: 'Selected Period', value: value('period') },

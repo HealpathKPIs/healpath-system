@@ -2,6 +2,22 @@
 
 export type MonthYear = string; // 'YYYY-MM'
 
+/**
+ * The `month` URL parameter is tri-state, and collapsing it loses a meaning.
+ *
+ *   absent        -> the dashboard's default, which is the latest month the
+ *                    data holds. This is what makes a page open on the current
+ *                    reporting month instead of on every month ever imported.
+ *   ALL_MONTHS    -> explicitly every month. It needs a value of its own now:
+ *                    "no month in the URL" used to mean this, and now means
+ *                    the default, so an empty parameter could no longer say it.
+ *   a month       -> that month.
+ *
+ * Shared by the server resolver and the client filter bar, which is why it
+ * lives here rather than in lib/queries.ts - that module pulls in `pg`.
+ */
+export const ALL_MONTHS = 'all';
+
 export interface Filters {
   month?: MonthYear | null;   // null = all months
   specialty?: string | null;  // null = all specialties

@@ -11,6 +11,7 @@
 // DAX COUNT on a text column ignores blanks, so the SQL counts non-blank rows.
 
 import { dbQuery, hasDb } from './pg';
+import { ALL_MONTHS } from './types';
 import type { Filters, Kpis, RankRow, TrendPoint, TrendResponse, TrendArrow, DoctorRow } from './types';
 import { PatientMasterRepository } from './patient-master-repository';
 import { PatientMasterService } from './patient-master-service';
@@ -117,13 +118,17 @@ export interface SelectionParams {
 export function resolveFilters(
   sp: SelectionParams,
   honor: { doctor?: boolean; drug?: boolean; disease?: boolean } = { doctor: true },
+  defaults: { month?: string | null } = {},
 ): Filters {
   const type = sp.sel;
   const value = sp.selv ?? null;
   const sel = type && value ? { type, value } : null;
   const doctorHonored = honor.doctor !== false;
   return {
-    month: sp.month ?? null,
+    // Absent means "use the default the page passed in" (the latest month in
+    // the data), ALL_MONTHS means the user asked for every month, and anything
+    // else is the month itself. See ALL_MONTHS in lib/types.ts.
+    month: sp.month === ALL_MONTHS ? null : (sp.month ?? defaults.month ?? null),
     specialty: (sel?.type === 'specialty' ? sel.value : sp.specialty) ?? null,
     doctor: doctorHonored ? ((sel?.type === 'doctor' ? sel.value : sp.doctor) ?? null) : null,
     drug: honor.drug && sel?.type === 'drug' ? sel.value : null,
@@ -367,6 +372,29 @@ function snapshotOptions(): FilterOptions {
 function cachedSnapshotOptions(context: string): FilterOptions {
   recordCachedRead(context, 'Bundled snapshot filter catalog is being used.');
   return snapshotOptions();
+}
+
+/**
+ * The month a page opens on when the URL names none: the latest month the data
+ * holds, not the current calendar month.
+ *
+ * Reading the clock would open the dashboard on an empty screen for the first
+ * days of any month the import has not reached yet, and on a month that does
+ * not exist at all if an import is late. The enumeration is the only honest
+ * source, it is already memoised for the filter dropdowns, and it is sorted
+ * ascending, so the answer is its last entry.
+ *
+ * Be aware this month is usually INCOMPLETE. The extract runs close to daily,
+ * so on the 11th of a month this returns that month with eleven days in it.
+ * That is the right default for an operational dashboard - people want the
+ * month they are in - but it means a month-to-date figure sits next to the
+ * previous month's full one, and nothing here makes that comparison fair. The
+ * `dayThrough` filter exists for exactly that and is applied by the compare
+ * window, not by this default.
+ */
+export async function latestDataMonth(): Promise<string | null> {
+  const options = await getFilterOptions();
+  return options.months.length ? options.months[options.months.length - 1] : null;
 }
 
 /**
