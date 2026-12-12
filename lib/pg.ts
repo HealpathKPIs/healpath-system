@@ -33,6 +33,37 @@ function makePool(): Pool | null {
   // local server benefits from the opposite.
   const serverless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
+  // Serverless must use the TRANSACTION pooler (6543), never the session one.
+  //
+  // In session mode every client holds a dedicated Postgres connection for the
+  // life of the session, and the project's ceiling is 15 of them in total.
+  // Vercel runs each concurrent request in its own instance with its own pool,
+  // so a handful of instances exhausts the whole budget and further
+  // connections wait out connectionTimeoutMillis before failing. Asking for
+  // one from here while production was serving returned, verbatim:
+  //
+  //   (EMAXCONNSESSION) max clients reached in session mode
+  //   - max clients are limited to pool_size: 15
+  //
+  // That is what made pages take 9-16 seconds while a single warm endpoint
+  // answered in 460ms, and it is why raising max from 4 to 10 made it far
+  // worse rather than better. Transaction mode hands a connection back after
+  // each transaction instead of holding it, which is the shape serverless
+  // actually has. Measured against this database: a parameterised query takes
+  // 73ms through 6543 and a twelve-way fan-out 596ms, with no limit hit.
+  //
+  // Supabase's own guidance: session mode for persistent clients, transaction
+  // mode "for application traffic from temporary clients (for example,
+  // serverless or edge functions)".
+  if (serverless && conn.hostname.includes('pooler.supabase.com') && conn.port === '5432') {
+    console.warn(
+      '[pg] DATABASE_URL points at the SESSION pooler (port 5432) from a serverless runtime. ' +
+        'That budget is 15 connections for the whole project and will be exhausted by a few ' +
+        'concurrent instances. Change the port to 6543 (transaction pooler) in the deployment ' +
+        'environment. See the Deploy section of README.md.',
+    );
+  }
+
   return new Pool({
     connectionString: conn.toString(),
     ssl: ca ? { ca } : undefined,
