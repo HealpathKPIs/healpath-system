@@ -61,6 +61,9 @@ const ICONS: Record<string, ReactNode> = {
   '/capacity/import': (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></svg>
   ),
+  '/departments': (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="7" height="16" rx="1.5" /><rect x="14" y="4" width="7" height="16" rx="1.5" /><path d="M10 12h4" /></svg>
+  ),
   '/capacity/names': (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="m16 11 2 2 4-4" /></svg>
   ),
@@ -74,6 +77,7 @@ const LINKS = [
   { href: '/diagnostics', label: 'Labs & Scans' },
   { href: '/trends', label: 'Trends' },
   { href: '/chronic', label: 'Chronic Care' },
+  { href: '/departments', label: 'Chronic vs Specialties' },
   { href: '/patient-explorer', label: 'Patient Explorer' },
   { href: '/patient-360', label: 'Patient 360' },
   { href: '/performance', label: 'Performance Matrix' },
